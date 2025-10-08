@@ -1,0 +1,7 @@
+{
+  "url": "https://your-insforge-url.com",
+  "apiKey": "your-api-key-here",
+  "adminEmail": "admin@example.com",
+  "adminPassword": "your-admin-password",
+  "databasePassword": "your-postgres-database-password"
+}

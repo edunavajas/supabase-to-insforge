@@ -1,0 +1,19 @@
+{
+  "name": "supabase-to-insforge-migration",
+  "version": "1.0.0",
+  "description": "Migration tools from Supabase to Insforge",
+  "type": "module",
+  "scripts": {
+    "export:auth": "node auth/export-users.js",
+    "import:auth": "node auth/import-users.js",
+    "export:db": "node database/export-table.js",
+    "import:db": "node database/import-table.js",
+    "migrate:storage": "node storage/migrate-storage.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.39.0",
+    "node-fetch": "^3.3.2",
+    "pg": "^8.11.3",
+    "bcryptjs": "^2.4.3"
+  }
+}

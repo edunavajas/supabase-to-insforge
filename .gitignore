@@ -1,0 +1,36 @@
+# Sensitive configuration files
+supabase-config.json
+insforge-config.json
+
+# Export data
+auth/auth-export.json
+storage-downloads/
+*.sql
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+logs/
+*.log
