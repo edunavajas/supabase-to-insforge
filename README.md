@@ -2,6 +2,22 @@
 
 Complete migration toolkit for moving your authentication, database, and storage from Supabase to Insforge.
 
+---
+
+## ⚠️ Current Status (2025-10-09)
+
+**Database Module Status**: Work in Progress - [See MIGRATION-STATUS.md](./MIGRATION-STATUS.md) for details
+
+- ✅ **Export**: Working with pg_dump 17
+- ✅ **Transform**: Partially working (COPY conversion needs fix)
+- ❌ **Import**: Blocked by "restricted operations" error
+
+**Known Issue**: COPY statements not converting to INSERT - requires transformation script fix
+
+**Other Modules**: Auth and Storage modules are functional
+
+---
+
 ## 🚀 Features
 
 - ✅ **Auth Migration** - Migrate users with password preservation (bcrypt compatible)

@@ -4,16 +4,31 @@
   "description": "Migration tools from Supabase to Insforge",
   "type": "module",
   "scripts": {
-    "export:auth": "node auth/export-users.js",
-    "import:auth": "node auth/import-users.js",
-    "export:db": "node database/export-table.js",
-    "import:db": "node database/import-table.js",
-    "migrate:storage": "node storage/migrate-storage.js"
+    "test:password": "tsx auth/test-password-compatibility.ts",
+    "export:auth": "tsx auth/export-auth.ts",
+    "import:auth": "tsx auth/import-auth.ts",
+    "export:storage": "tsx storage/export-storage.ts",
+    "import:storage": "tsx storage/import-storage.ts",
+    "export:table": "tsx database/supabase2json.ts",
+    "import:table": "tsx database/json2insforge.ts",
+    "export:db": "tsx database/export-database.ts",
+    "transform:db": "tsx database/transform-sql.ts",
+    "import:db": "tsx database/import-database.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.39.0",
+    "dotenv": "^16.4.5",
     "node-fetch": "^3.3.2",
     "pg": "^8.11.3",
-    "bcryptjs": "^2.4.3"
+    "bcryptjs": "^2.4.3",
+    "form-data": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^20.11.0",
+    "@types/pg": "^8.11.0",
+    "@types/node-fetch": "^2.6.11",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
   }
 }
