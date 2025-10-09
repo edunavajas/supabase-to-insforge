@@ -18,20 +18,41 @@ async function exportDatabase() {
     const outputFile = './database/supabase-dump.sql';
     const timestamp = new Date().toISOString();
 
-    console.log('📦 Running pg_dump...');
+    console.log('📦 Running Supabase dump...');
     console.log(`   Source: ${SUPABASE_DB_URL.split('@')[1]?.split('/')[0] || 'Supabase'}`);
     console.log(`   Output: ${outputFile}\n`);
 
-    // Use pg_dump to export the database (works with local and remote)
-    // Exclude auth schema (already migrated) and storage schema (handled separately)
-    // No --clean or --if-exists flags - this is a fresh migration, not a restore
-    const dumpCommand = `pg_dump "${SUPABASE_DB_URL}" \
-      --schema=public \
-      --no-owner \
-      --no-privileges \
-      --file="${outputFile}"`;
+    // Use Supabase CLI dump command (handles version matching automatically)
+    // Need to dump schema and data separately, then combine
+    // Check if using local Supabase (localhost/127.0.0.1) or remote
+    const isLocal = SUPABASE_DB_URL.includes('localhost') || SUPABASE_DB_URL.includes('127.0.0.1');
 
-    execSync(dumpCommand, { stdio: 'inherit' });
+    const schemaFile = './database/temp-schema.sql';
+    const dataFile = './database/temp-data.sql';
+
+    console.log('   Step 1/3: Dumping schema...');
+    const schemaCommand = isLocal
+      ? `supabase db dump --local --schema public --file "${schemaFile}"`
+      : `supabase db dump --db-url "${SUPABASE_DB_URL}" --schema public --file "${schemaFile}"`;
+    execSync(schemaCommand, { stdio: 'inherit' });
+
+    console.log('   Step 2/3: Dumping data...');
+    const dataCommand = isLocal
+      ? `supabase db dump --local --schema public --data-only --file "${dataFile}"`
+      : `supabase db dump --db-url "${SUPABASE_DB_URL}" --schema public --data-only --file "${dataFile}"`;
+    execSync(dataCommand, { stdio: 'inherit' });
+
+    console.log('   Step 3/3: Combining schema + data...');
+    // Read both files and combine them
+    const schemaContent = await fs.readFile(schemaFile, 'utf-8');
+    const dataContent = await fs.readFile(dataFile, 'utf-8');
+
+    // Combine: schema first, then data
+    await fs.writeFile(outputFile, schemaContent + '\n\n-- Data insertion\n\n' + dataContent);
+
+    // Clean up temp files
+    await fs.unlink(schemaFile);
+    await fs.unlink(dataFile);
 
     // Get file stats
     const stats = await fs.stat(outputFile);
@@ -42,24 +63,10 @@ async function exportDatabase() {
     console.log(`   Size: ${fileSizeKB} KB`);
     console.log(`   Exported at: ${timestamp}`);
 
-    // Create metadata file
-    const metadata = {
-      exportDate: timestamp,
-      sourceDatabase: SUPABASE_DB_URL.split('@')[1]?.split('/')[0],
-      filePath: outputFile,
-      fileSizeBytes: stats.size,
-      schemas: ['public'],
-      excludedSchemas: ['auth', 'storage']
-    };
-
-    await fs.writeFile(
-      './database/export-metadata.json',
-      JSON.stringify(metadata, null, 2)
-    );
-
     console.log('\n💡 Next steps:');
     console.log('   1. Review the SQL dump file');
-    console.log('   2. Run: npm run import:db');
+    console.log('   2. Run: npm run transform:db');
+    console.log('   3. Run: npm run import:db');
 
   } catch (error: any) {
     console.error('❌ Export failed:', error.message);

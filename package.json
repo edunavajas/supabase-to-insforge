@@ -7,10 +7,10 @@
     "test:password": "tsx auth/test-password-compatibility.ts",
     "export:auth": "tsx auth/export-auth.ts",
     "import:auth": "tsx auth/import-auth.ts",
+    "create:buckets": "tsx storage/create-buckets.ts",
     "export:storage": "tsx storage/export-storage.ts",
     "import:storage": "tsx storage/import-storage.ts",
-    "export:table": "tsx database/supabase2json.ts",
-    "import:table": "tsx database/json2insforge.ts",
+    "update:storage-urls": "tsx storage/update-storage-urls.ts",
     "export:db": "tsx database/export-database.ts",
     "transform:db": "tsx database/transform-sql.ts",
     "import:db": "tsx database/import-database.ts"

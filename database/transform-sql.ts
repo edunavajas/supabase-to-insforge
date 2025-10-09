@@ -22,27 +22,30 @@ async function transformSQL() {
 
     console.log('📝 Applying transformations...\n');
 
+    // 0. Add DROP TABLE statements before CREATE TABLE for clean re-import
+    // EXCEPT for 'users' table which is system table in Insforge (created by auth migration)
+    sql = sql.replace(/CREATE TABLE IF NOT EXISTS "public"\."(\w+)"/g, (match, tableName) => {
+      if (tableName === 'users') {
+        return match; // Don't drop users table - it's a system table
+      }
+      return `DROP TABLE IF EXISTS "public"."${tableName}" CASCADE;\n\n${match}`;
+    });
+    console.log('   ✓ Added DROP TABLE statements (except users table)');
+
     // 1. Remove SET commands and pg_catalog references (blocked by Insforge import API)
-    const setCmdPattern = /^SET\s+.*?;$/gm;
+    // IMPORTANT: Delete lines entirely, don't comment them out (comments cause "restricted operations" error)
+    const setCmdPattern = /^SET\s+.*?;$\n?/gm;
     const setCmdMatches = sql.match(setCmdPattern);
     if (setCmdMatches) {
-      sql = sql.replace(setCmdPattern, '-- (removed SET command - not needed in Insforge)');
+      sql = sql.replace(setCmdPattern, '');
       console.log(`   ✓ Removed ${setCmdMatches.length}x: SET commands`);
     }
 
-    const pgCatalogPattern = /^SELECT pg_catalog\..*?;$/gm;
+    const pgCatalogPattern = /^SELECT pg_catalog\..*?;$\n?/gm;
     const pgCatalogMatches = sql.match(pgCatalogPattern);
     if (pgCatalogMatches) {
-      sql = sql.replace(pgCatalogPattern, '-- (removed pg_catalog reference - blocked by Insforge)');
+      sql = sql.replace(pgCatalogPattern, '');
       console.log(`   ✓ Removed ${pgCatalogMatches.length}x: pg_catalog references`);
-    }
-
-    // Remove psql-specific commands (\restrict, \unrestrict, etc.)
-    const psqlCmdPattern = /^\\.*$/gm;
-    const psqlCmdMatches = sql.match(psqlCmdPattern);
-    if (psqlCmdMatches) {
-      sql = sql.replace(psqlCmdPattern, '-- (removed psql command)');
-      console.log(`   ✓ Removed ${psqlCmdMatches.length}x: psql commands`);
     }
 
     // 2. Transform auth.uid() references
@@ -96,65 +99,80 @@ async function transformSQL() {
     sql = sql.replace(/WITH SCHEMA "vault"/g, '');
     console.log(`   ✓ Cleaned up schema references in extensions`);
 
+    // Replace extensions schema UUID functions with standard PostgreSQL
+    const uuidMatches = sql.match(/"extensions"\."uuid_generate_v4"\(\)/g);
+    if (uuidMatches) {
+      sql = sql.replace(/"extensions"\."uuid_generate_v4"\(\)/g, 'gen_random_uuid()');
+      console.log(`   ✓ Replaced ${uuidMatches.length}x: "extensions"."uuid_generate_v4"() → gen_random_uuid()`);
+    }
+
     // 7. Remove schema operations (DROP/CREATE/COMMENT SCHEMA - blocked by Insforge)
-    const dropSchemaPattern = /DROP SCHEMA.*?;/g;
+    const dropSchemaPattern = /DROP SCHEMA.*?;$\n?/gm;
     const dropSchemaMatches = sql.match(dropSchemaPattern);
     if (dropSchemaMatches) {
-      sql = sql.replace(dropSchemaPattern, '-- (removed DROP SCHEMA - blocked by Insforge)');
+      sql = sql.replace(dropSchemaPattern, '');
       console.log(`   ✓ Removed ${dropSchemaMatches.length}x: DROP SCHEMA statements`);
     }
 
-    const createSchemaPattern = /CREATE SCHEMA.*?;/g;
+    const createSchemaPattern = /CREATE SCHEMA.*?;$\n?/gm;
     const createSchemaMatches = sql.match(createSchemaPattern);
     if (createSchemaMatches) {
-      sql = sql.replace(createSchemaPattern, '-- (removed CREATE SCHEMA - public schema already exists)');
+      sql = sql.replace(createSchemaPattern, '');
       console.log(`   ✓ Removed ${createSchemaMatches.length}x: CREATE SCHEMA statements`);
     }
 
     // Remove ALTER SCHEMA statements (blocked by Insforge)
-    const alterSchemaPattern = /ALTER SCHEMA.*?;/g;
+    const alterSchemaPattern = /ALTER SCHEMA.*?;$\n?/gm;
     const alterSchemaMatches = sql.match(alterSchemaPattern);
     if (alterSchemaMatches) {
-      sql = sql.replace(alterSchemaPattern, '-- (removed ALTER SCHEMA - blocked by Insforge)');
+      sql = sql.replace(alterSchemaPattern, '');
       console.log(`   ✓ Removed ${alterSchemaMatches.length}x: ALTER SCHEMA statements`);
     }
 
     // Remove ALTER TABLE OWNER statements (blocked by Insforge)
-    const alterOwnerPattern = /ALTER TABLE.*?OWNER TO.*?;/g;
+    const alterOwnerPattern = /ALTER TABLE.*?OWNER TO.*?;$\n?/gm;
     const alterOwnerMatches = sql.match(alterOwnerPattern);
     if (alterOwnerMatches) {
-      sql = sql.replace(alterOwnerPattern, '-- (removed ALTER TABLE OWNER - blocked by Insforge)');
+      sql = sql.replace(alterOwnerPattern, '');
       console.log(`   ✓ Removed ${alterOwnerMatches.length}x: ALTER TABLE OWNER statements`);
     }
 
     // Remove GRANT statements (blocked by Insforge)
-    const grantPattern = /GRANT.*?;/g;
+    const grantPattern = /^GRANT.*?;$\n?/gm;
     const grantMatches = sql.match(grantPattern);
     if (grantMatches) {
-      sql = sql.replace(grantPattern, '-- (removed GRANT - blocked by Insforge)');
+      sql = sql.replace(grantPattern, '');
       console.log(`   ✓ Removed ${grantMatches.length}x: GRANT statements`);
     }
 
     // Remove ALTER DEFAULT PRIVILEGES statements (blocked by Insforge)
-    const alterDefaultPattern = /ALTER DEFAULT PRIVILEGES.*?;/g;
+    const alterDefaultPattern = /^ALTER DEFAULT PRIVILEGES.*?(?:;|$)\n?/gm;
     const alterDefaultMatches = sql.match(alterDefaultPattern);
     if (alterDefaultMatches) {
-      sql = sql.replace(alterDefaultPattern, '-- (removed ALTER DEFAULT PRIVILEGES - blocked by Insforge)');
+      sql = sql.replace(alterDefaultPattern, '');
       console.log(`   ✓ Removed ${alterDefaultMatches.length}x: ALTER DEFAULT PRIVILEGES statements`);
     }
 
+    // Remove psql commands like \restrict and \unrestrict
+    const psqlRestrictPattern = /^--\s*\\(?:restrict|unrestrict).*$\n?/gm;
+    const psqlRestrictMatches = sql.match(psqlRestrictPattern);
+    if (psqlRestrictMatches) {
+      sql = sql.replace(psqlRestrictPattern, '');
+      console.log(`   ✓ Removed ${psqlRestrictMatches.length}x: psql restrict commands`);
+    }
+
     // Remove RESET ALL statement (blocked by Insforge)
-    const resetPattern = /RESET ALL;/g;
+    const resetPattern = /^RESET ALL;$\n?/gm;
     const resetMatches = sql.match(resetPattern);
     if (resetMatches) {
-      sql = sql.replace(resetPattern, '-- (removed RESET ALL - blocked by Insforge)');
+      sql = sql.replace(resetPattern, '');
       console.log(`   ✓ Removed ${resetMatches.length}x: RESET ALL statements`);
     }
 
-    const commentSchema = /COMMENT ON SCHEMA.*?;/g;
+    const commentSchema = /^COMMENT ON SCHEMA.*?;$\n?/gm;
     const commentSchemaMatches = sql.match(commentSchema);
     if (commentSchemaMatches) {
-      sql = sql.replace(commentSchema, '-- (removed COMMENT ON SCHEMA - not needed)');
+      sql = sql.replace(commentSchema, '');
       console.log(`   ✓ Removed ${commentSchemaMatches.length}x: COMMENT ON SCHEMA statements`);
     }
 
@@ -188,72 +206,126 @@ async function transformSQL() {
     }
 
     // 12. Handle public.users table conflict
-    // Insforge already has a 'users' table with different schema (nickname, avatar_url, bio, birthday)
-    // Supabase dump has 'users' table with different schema (credits, email)
-    // Strategy: Add columns to existing users table instead of recreating it
+    // Insforge already has a 'users' table from auth migration (id, nickname, avatar_url, bio, birthday)
+    // Supabase also has a 'users' table with potentially different columns
+    // Strategy: Rename Supabase users → supabase_users, update all FK references
     console.log('\n⚠️  Checking for public.users table conflict...');
 
-    const usersTableCreate = /CREATE TABLE IF NOT EXISTS "public"\."users"[^;]+;/gs;
-    if (sql.match(usersTableCreate)) {
-      console.log('   ⚠️  Found public.users table - transforming to ADD COLUMN statements');
+    const usersTableMatch = sql.match(/CREATE TABLE IF NOT EXISTS "public"\."users"/);
+    if (usersTableMatch) {
+      console.log('   ⚠️  Found public.users table - renaming to supabase_users');
 
-      // Extract the users table creation and convert to ALTER TABLE ADD COLUMN
-      sql = sql.replace(usersTableCreate, () => {
-        return `-- Original Supabase users table - converted to column additions
--- Insforge already has a users table, so we add missing columns instead
+      // 1. Rename CREATE TABLE users → supabase_users (with DROP statement)
+      sql = sql.replace(
+        /CREATE TABLE IF NOT EXISTS "public"\."users"/g,
+        'DROP TABLE IF EXISTS "public"."supabase_users" CASCADE;\n\nCREATE TABLE "public"."supabase_users"'
+      );
+      console.log('   ✓ Renamed CREATE TABLE users → supabase_users (with DROP CASCADE)');
 
--- Add Supabase-specific columns to existing Insforge users table
-ALTER TABLE "public"."users" ADD COLUMN IF NOT EXISTS "credits" integer DEFAULT 500;
-ALTER TABLE "public"."users" ADD COLUMN IF NOT EXISTS "email" text;
-
--- Note: The following columns already exist in Insforge users table:
--- - id (PRIMARY KEY)
--- - created_at (with timezone)
--- Plus: nickname, avatar_url, bio, birthday, updated_at`;
-      });
-
-      console.log('   ✓ Converted users table creation to ADD COLUMN statements');
-    }
-
-    // 13. Remove users_pkey constraint (already exists in Insforge)
-    const usersPkey = /ALTER TABLE ONLY "public"\."users"\s+ADD CONSTRAINT "users_pkey" PRIMARY KEY \("id"\);/g;
-    if (sql.match(usersPkey)) {
-      sql = sql.replace(usersPkey, '-- (users_pkey already exists in Insforge)');
-      console.log('   ✓ Removed duplicate users_pkey constraint');
-    }
-
-    // 14. Convert COPY FROM stdin to INSERT statements (import API doesn't support COPY)
-    console.log('\n🔄 Converting COPY statements to INSERT...');
-
-    // Match: COPY table_name (columns) FROM stdin; ... data rows ... \.
-    const copyRegex = /COPY\s+(\S+)\s+\(([^)]+)\)\s+FROM\s+stdin;([\s\S]*?)\n\\\./gm;
-    let copyConversions = 0;
-
-    sql = sql.replace(copyRegex, (_match, tableName, columnList, dataBlock) => {
-      const rows = dataBlock.trim().split('\n').filter((line: string) => line.trim().length > 0);
-
-      if (rows.length === 0) {
-        return `-- No data for ${tableName}`;
+      // 2. Update FK references: REFERENCES "public"."users" → "public"."supabase_users"
+      const publicUsersFkQuoted = /REFERENCES "public"\."users"/g;
+      const publicUsersFkQuotedMatches = sql.match(publicUsersFkQuoted);
+      if (publicUsersFkQuotedMatches) {
+        sql = sql.replace(publicUsersFkQuoted, 'REFERENCES "public"."supabase_users"');
+        console.log(`   ✓ Updated ${publicUsersFkQuotedMatches.length}x: REFERENCES "public"."users" → "public"."supabase_users"`);
       }
 
-      copyConversions++;
-      const insertStatements = rows.map((row: string) => {
-        const values = row.split('\t').map((val: string) => {
-          // Handle special PostgreSQL values
-          if (val === '\\N') return 'NULL';  // NULL marker
-          if (val === 't') return 'true';    // Boolean true
-          if (val === 'f') return 'false';   // Boolean false
-          // Escape single quotes and wrap in quotes
-          return `'${val.replace(/'/g, "''")}'`;
+      // 3. Update FK references: REFERENCES public.users → public.supabase_users (unquoted)
+      const publicUsersFkUnquoted = /REFERENCES public\.users/g;
+      const publicUsersFkUnquotedMatches = sql.match(publicUsersFkUnquoted);
+      if (publicUsersFkUnquotedMatches) {
+        sql = sql.replace(publicUsersFkUnquoted, 'REFERENCES public.supabase_users');
+        console.log(`   ✓ Updated ${publicUsersFkUnquotedMatches.length}x: REFERENCES public.users → public.supabase_users`);
+      }
+
+      // 4. Update INSERT INTO users → supabase_users
+      const usersInserts = /INSERT INTO "public"\."users"/g;
+      const usersInsertMatches = sql.match(usersInserts);
+      if (usersInsertMatches) {
+        sql = sql.replace(usersInserts, 'INSERT INTO "public"."supabase_users"');
+        console.log(`   ✓ Updated ${usersInsertMatches.length}x: INSERT INTO users → supabase_users`);
+      }
+
+      // 5. Update ALTER TABLE users constraints → supabase_users
+      const usersConstraints = /ALTER TABLE (ONLY )?"public"\."users"/g;
+      const usersConstraintMatches = sql.match(usersConstraints);
+      if (usersConstraintMatches) {
+        sql = sql.replace(usersConstraints, (match, only) => {
+          return only
+            ? 'ALTER TABLE ONLY "public"."supabase_users"'
+            : 'ALTER TABLE "public"."supabase_users"';
         });
-        return `INSERT INTO ${tableName} (${columnList}) VALUES (${values.join(', ')});`;
-      });
+        console.log(`   ✓ Updated ${usersConstraintMatches.length}x: ALTER TABLE users → supabase_users`);
+      }
 
-      return insertStatements.join('\n');
-    });
+      // 6. Rename constraint names: users_* → supabase_users_*
+      const usersConstraintNames = /CONSTRAINT "users_(\w+)"/g;
+      const usersConstraintNameMatches = sql.match(usersConstraintNames);
+      if (usersConstraintNameMatches) {
+        sql = sql.replace(usersConstraintNames, 'CONSTRAINT "supabase_users_$1"');
+        console.log(`   ✓ Updated ${usersConstraintNameMatches.length}x: CONSTRAINT users_* → supabase_users_*`);
+      }
 
-    if (copyConversions > 0) {
-      console.log(`   ✓ Converted ${copyConversions}x COPY statements to INSERT statements`);
+      // 7. Update CREATE INDEX statements: users_* → supabase_users_*, ON users → ON supabase_users
+      const usersIndexes = /CREATE INDEX "users_(\w+)" ON "public"\."users"/g;
+      const usersIndexMatches = sql.match(usersIndexes);
+      if (usersIndexMatches) {
+        sql = sql.replace(usersIndexes, 'CREATE INDEX "supabase_users_$1" ON "public"."supabase_users"');
+        console.log(`   ✓ Updated ${usersIndexMatches.length}x: INDEX users_* → supabase_users_*`);
+      }
+    } else {
+      console.log('   ✓ No public.users table found - no conflict');
+    }
+
+    // 14. Make all RLS policies idempotent (add DROP IF EXISTS before CREATE POLICY)
+    console.log('\n🔒 Making RLS policies idempotent...');
+
+    const policyPattern = /CREATE POLICY "([^"]+)" ON "([^"]+)"\."([^"]+)"/g;
+    const policyMatches = [...sql.matchAll(policyPattern)];
+
+    if (policyMatches.length > 0) {
+      // Add DROP IF EXISTS before each CREATE POLICY
+      for (let i = policyMatches.length - 1; i >= 0; i--) {
+        const match = policyMatches[i];
+        const policyName = match[1];
+        const schema = match[2];
+        const tableName = match[3];
+        const dropStatement = `DROP POLICY IF EXISTS "${policyName}" ON "${schema}"."${tableName}";\n`;
+
+        sql = sql.slice(0, match.index!) + dropStatement + sql.slice(match.index!);
+      }
+      console.log(`   ✓ Added DROP IF EXISTS for ${policyMatches.length} existing policies`);
+    }
+
+    // 15. Add admin RLS policies for project_admin role
+    // Insforge API keys use project_admin role, which respects RLS (unlike Supabase service_role)
+    console.log('\n🔒 Adding admin RLS policies for project_admin role...');
+
+    // Find all tables with RLS enabled
+    const rlsTables = sql.match(/ALTER TABLE "public"\."(\w+)" ENABLE ROW LEVEL SECURITY;/g);
+    if (rlsTables) {
+      const tableNames = rlsTables.map(line => {
+        const match = line.match(/ALTER TABLE "public"\."(\w+)" ENABLE ROW LEVEL SECURITY;/);
+        return match ? match[1] : null;
+      }).filter(Boolean);
+
+      console.log(`   Found ${tableNames.length} tables with RLS enabled`);
+
+      // Add admin policies for each RLS table (with DROP IF EXISTS for idempotency)
+      let adminPolicies = '\n-- Admin policies for project_admin role (equivalent to Supabase service_role)\n';
+      adminPolicies += '-- Insforge API keys use project_admin role and need explicit policies\n\n';
+
+      for (const tableName of tableNames) {
+        adminPolicies += `DROP POLICY IF EXISTS "Admin full access to ${tableName}" ON "public"."${tableName}";\n`;
+        adminPolicies += `CREATE POLICY "Admin full access to ${tableName}" ON "public"."${tableName}" TO "project_admin" USING (true) WITH CHECK (true);\n\n`;
+      }
+
+      // Insert admin policies before the first CREATE POLICY statement
+      const firstPolicyPos = sql.search(/CREATE POLICY/);
+      if (firstPolicyPos > -1) {
+        sql = sql.slice(0, firstPolicyPos) + adminPolicies + sql.slice(firstPolicyPos);
+        console.log(`   ✓ Added admin policies for ${tableNames.length} tables: ${tableNames.join(', ')}`);
+      }
     }
 
     // 15. Check for other Supabase-specific functions that might need transformation
