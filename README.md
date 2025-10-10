@@ -38,10 +38,14 @@ This project provides a complete, battle-tested suite of migration tools to move
 
 ### What This Tool Does NOT Migrate
 
-❌ Row Level Security (RLS) policies - must be manually recreated
 ❌ Realtime subscriptions - feature difference between platforms
 ❌ Edge Functions - require manual migration and code updates
 ❌ OAuth access/refresh tokens - users must re-authorize
+
+### Advanced Features (Automatically Handled)
+
+✅ **Row Level Security (RLS) policies** - Automatically exported, transformed (`auth.uid()` → `uid()`), and admin policies added for `project_admin` role
+✅ **Idempotent imports** - Can re-run import safely with `DROP IF EXISTS` statements
 
 ---
 
@@ -266,9 +270,12 @@ npm run transform:db
 - Creates `database-export.insforge.sql`
 
 **Transformations applied:**
-- Removes: `uuid-ossp`, `pg_cron`, `pg_net` extensions
-- Updates: Owner from `supabase_admin` to `postgres`
-- Preserves: All data, indexes, constraints, foreign keys
+- Removes: Supabase-specific extensions (`pg_graphql`, `supabase_vault`)
+- Transforms: `auth.uid()` → `uid()` in RLS policies
+- Adds: Admin policies for `project_admin` role on all RLS-enabled tables
+- Makes idempotent: Adds `DROP IF EXISTS` for tables and policies
+- Updates: Foreign keys from `auth.users` → `_accounts`
+- Preserves: All data, indexes, constraints, foreign keys, RLS policies
 
 **Expected output:**
 ```
