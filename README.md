@@ -111,9 +111,6 @@ Create a `.env` file in the project root:
 # Your Supabase project URL
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 
-# Supabase anonymous key (from project settings)
-SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-
 # Supabase service role key (from project settings - admin access)
 SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
