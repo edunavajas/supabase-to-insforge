@@ -118,8 +118,8 @@ SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 # Supabase service role key (from project settings - admin access)
 SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
-# Direct PostgreSQL connection (get from Supabase dashboard > Project Settings > Database)
-SUPABASE_DB_URL=postgresql://postgres:YOUR_PASSWORD@db.PROJECT_REF.supabase.co:5432/postgres
+# Direct PostgreSQL connection (get from Supabase dashboard > Connect > Transaction pooler url)
+SUPABASE_DB_URL=postgresql://postgres.xxx:[YOUR-PASSWORD]@aws-0-us-west-1.pooler.supabase.com:6543/postgres
 
 # ============================================
 # Insforge Configuration
