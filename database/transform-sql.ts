@@ -22,6 +22,30 @@ async function transformSQL() {
 
     console.log('📝 Applying transformations...\n');
 
+    // 0a. Move all functions AFTER table creations (so tables exist before function validation)
+    // Extract all CREATE OR REPLACE FUNCTION blocks and their ALTER FUNCTION statements
+    const functionPattern = /(CREATE OR REPLACE FUNCTION[\s\S]*?END;\$\$;[\s\S]*?(?:ALTER FUNCTION[^;]+;)?)\n*/g;
+    const functions: string[] = [];
+
+    sql = sql.replace(functionPattern, (match) => {
+      functions.push(match);
+      return ''; // Remove from original position
+    });
+
+    if (functions.length > 0) {
+      // Find the last CREATE TABLE statement
+      const lastTableMatch = sql.match(/CREATE TABLE[\s\S]*?;(?=\n(?:CREATE TABLE|ALTER TABLE|DROP POLICY|CREATE POLICY|COMMENT|$))/g);
+      if (lastTableMatch) {
+        const lastTable = lastTableMatch[lastTableMatch.length - 1];
+        const lastTablePos = sql.lastIndexOf(lastTable) + lastTable.length;
+
+        // Insert all functions after the last table
+        const functionsBlock = '\n\n-- Functions (moved after table definitions for validation)\n' + functions.join('\n');
+        sql = sql.slice(0, lastTablePos) + functionsBlock + sql.slice(lastTablePos);
+        console.log(`   ✓ Moved ${functions.length} functions after table definitions`);
+      }
+    }
+
     // 0. Add DROP TABLE statements before CREATE TABLE for clean re-import
     // EXCEPT for 'users' table which is system table in Insforge (created by auth migration)
     sql = sql.replace(/CREATE TABLE IF NOT EXISTS "public"\."(\w+)"/g, (match, tableName) => {
@@ -135,6 +159,14 @@ async function transformSQL() {
     if (alterOwnerMatches) {
       sql = sql.replace(alterOwnerPattern, '');
       console.log(`   ✓ Removed ${alterOwnerMatches.length}x: ALTER TABLE OWNER statements`);
+    }
+
+    // Remove ALTER FUNCTION OWNER statements (blocked by Insforge)
+    const alterFunctionOwnerPattern = /ALTER FUNCTION.*?OWNER TO.*?;$\n?/gm;
+    const alterFunctionOwnerMatches = sql.match(alterFunctionOwnerPattern);
+    if (alterFunctionOwnerMatches) {
+      sql = sql.replace(alterFunctionOwnerPattern, '');
+      console.log(`   ✓ Removed ${alterFunctionOwnerMatches.length}x: ALTER FUNCTION OWNER statements`);
     }
 
     // Remove GRANT statements (blocked by Insforge)
@@ -272,6 +304,52 @@ async function transformSQL() {
       if (usersIndexMatches) {
         sql = sql.replace(usersIndexes, 'CREATE INDEX "supabase_users_$1" ON "public"."supabase_users"');
         console.log(`   ✓ Updated ${usersIndexMatches.length}x: INDEX users_* → supabase_users_*`);
+      }
+
+      // 7b. Update CREATE INDEX statements with ANY pattern on users table
+      const usersIndexesGeneric = /CREATE INDEX "([^"]+)" ON "public"\."users"/g;
+      const usersIndexesGenericMatches = sql.match(usersIndexesGeneric);
+      if (usersIndexesGenericMatches) {
+        sql = sql.replace(usersIndexesGeneric, 'CREATE INDEX "$1" ON "public"."supabase_users"');
+        console.log(`   ✓ Updated ${usersIndexesGenericMatches.length}x: CREATE INDEX on users → supabase_users`);
+      }
+
+      // 8. Update function bodies that reference public.users (both quoted and unquoted)
+      const functionUsersQuoted = /INSERT INTO "public"\."users"/g;
+      const functionUsersQuotedMatches = sql.match(functionUsersQuoted);
+      if (functionUsersQuotedMatches) {
+        sql = sql.replace(functionUsersQuoted, 'INSERT INTO "public"."supabase_users"');
+        console.log(`   ✓ Updated ${functionUsersQuotedMatches.length}x: INSERT INTO "public"."users" → "public"."supabase_users" (in functions)`);
+      }
+
+      const functionUsersUnquoted = /INSERT INTO public\.users/g;
+      const functionUsersUnquotedMatches = sql.match(functionUsersUnquoted);
+      if (functionUsersUnquotedMatches) {
+        sql = sql.replace(functionUsersUnquoted, 'INSERT INTO public.supabase_users');
+        console.log(`   ✓ Updated ${functionUsersUnquotedMatches.length}x: INSERT INTO public.users → public.supabase_users (in functions)`);
+      }
+
+      // 9. Update COMMENT ON COLUMN statements
+      const usersComments = /COMMENT ON COLUMN "public"\."users"\."(\w+)"/g;
+      const usersCommentMatches = sql.match(usersComments);
+      if (usersCommentMatches) {
+        sql = sql.replace(usersComments, 'COMMENT ON COLUMN "public"."supabase_users"."$1"');
+        console.log(`   ✓ Updated ${usersCommentMatches.length}x: COMMENT ON COLUMN users → supabase_users`);
+      }
+
+      // 10. Update RLS policies (both DROP and CREATE)
+      const usersPoliciesDrop = /DROP POLICY IF EXISTS "([^"]+)" ON "public"\."users"/g;
+      const usersPoliciesDropMatches = sql.match(usersPoliciesDrop);
+      if (usersPoliciesDropMatches) {
+        sql = sql.replace(usersPoliciesDrop, 'DROP POLICY IF EXISTS "$1" ON "public"."supabase_users"');
+        console.log(`   ✓ Updated ${usersPoliciesDropMatches.length}x: DROP POLICY on users → supabase_users`);
+      }
+
+      const usersPoliciesCreate = /CREATE POLICY "([^"]+)" ON "public"\."users"/g;
+      const usersPoliciesCreateMatches = sql.match(usersPoliciesCreate);
+      if (usersPoliciesCreateMatches) {
+        sql = sql.replace(usersPoliciesCreate, 'CREATE POLICY "$1" ON "public"."supabase_users"');
+        console.log(`   ✓ Updated ${usersPoliciesCreateMatches.length}x: CREATE POLICY on users → supabase_users`);
       }
     } else {
       console.log('   ✓ No public.users table found - no conflict');

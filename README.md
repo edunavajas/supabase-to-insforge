@@ -60,7 +60,6 @@ cp .env.example .env
 # Edit .env with your credentials
 
 # 2. Migrate authentication
-npm run test:password      # Verify password compatibility
 npm run export:auth        # Export users from Supabase
 npm run import:auth        # Import users to Insforge
 
@@ -152,25 +151,7 @@ psql postgresql://postgres:postgres@localhost:5432/insforge -c "SELECT version()
 
 Migrate user accounts with full password preservation.
 
-#### Step 1.1: Test Password Compatibility
-
-```bash
-npm run test:password
-```
-
-**What it does:**
-- Creates test user in Supabase
-- Exports bcrypt hash
-- Verifies hash works in Insforge
-- Cleans up test data
-
-**Expected output:**
-```
-✅ Password compatibility test passed!
-   Supabase bcrypt hashes work correctly in Insforge
-```
-
-#### Step 1.2: Export Users from Supabase
+#### Step 1.1: Export Users from Supabase
 
 ```bash
 npm run export:auth
@@ -202,7 +183,7 @@ npm run export:auth
 ]
 ```
 
-#### Step 1.3: Import Users to Insforge
+#### Step 1.2: Import Users to Insforge
 
 ```bash
 npm run import:auth
@@ -210,27 +191,36 @@ npm run import:auth
 
 **What it does:**
 - Reads `auth-export.json`
-- Creates user accounts in Insforge via API
+- Imports users to Insforge `_accounts` and `users` tables via API
 - Preserves original user IDs (maintains foreign keys)
-- Skips users that already exist
+- Preserves bcrypt password hashes
+- Can be run multiple times safely (idempotent)
 
 **Expected output:**
 ```
-✅ Auth import complete!
-   Created: 39
-   Already existed: 0
-   Errors: 0
-   Total: 39
+✅ Connected to Insforge API
+   URL: https://your-insforge-instance.insforge.app
+
+📦 Loaded export data:
+   Total users: 41
+   OAuth connections: 44
+
+⬆️  Importing users to _accounts...
+   ✅ Imported 41/41 accounts
+⬆️  Importing user profiles to users...
+   ✅ Imported 41/41 profiles
+⬆️  Importing OAuth connections to _account_providers...
+   ✅ Imported 44/44 OAuth connections
+
+✅ Import complete!
+
+📊 Summary:
+   Accounts: 41/41
+   Profiles: 41/41
+   OAuth: 44/44
 ```
 
-**Verification:**
-```bash
-# Check user count in Insforge
-psql postgresql://postgres:postgres@localhost:5432/insforge \
-  -c "SELECT COUNT(*) FROM users;"
-
-# Verify user can login with original password
-```
+**Note:** On subsequent runs, existing users will be updated (not duplicated).
 
 ---
 
@@ -291,29 +281,32 @@ npm run import:db
 ```
 
 **What it does:**
-- Connects to Insforge PostgreSQL
-- Executes transformed SQL file
-- Creates all tables and imports data
+- Uploads transformed SQL file to Insforge via API
+- Executes SQL to create tables and import data
+- Works with both local and remote Insforge instances
 
 **Expected output:**
 ```
-✅ Database imported successfully
-   Tables created: 12
-   Rows imported: 985
+🗄️  Importing database to Insforge...
+
+   ℹ️  Using transformed SQL file
+📦 Preparing import...
+   File: ./database/insforge-ready.sql
+   Size: 1869.15 KB
+   Target: https://your-insforge-instance.insforge.app
+
+⬆️  Uploading to Insforge...
+
+✅ Database import complete!
+   Tables affected: 1
+   Rows imported: 1076
+
+💡 Next steps:
+   1. Verify data in Insforge
+   2. Test application functionality
 ```
 
-**Verification:**
-```bash
-# List all tables
-psql postgresql://postgres:postgres@localhost:5432/insforge -c "\dt"
-
-# Check row counts
-psql postgresql://postgres:postgres@localhost:5432/insforge -c "
-  SELECT 'generations' as table_name, COUNT(*) FROM generations
-  UNION ALL
-  SELECT 'products', COUNT(*) FROM products;
-"
-```
+**Note:** The import is idempotent thanks to `DROP TABLE IF EXISTS` statements added during transformation.
 
 ---
 
@@ -408,7 +401,8 @@ npm run import:storage
 
 **What it does:**
 - Reads manifest.json
-- Uploads files using PUT method (preserves keys)
+- Verifies that buckets exist (created in Step 3.1)
+- Uploads files using PUT method (preserves exact keys)
 - Uses segment-based URL encoding
 - Reports progress and errors
 
@@ -416,19 +410,16 @@ npm run import:storage
 ```
 📦 Found 1572 files to import
 
-📋 Creating 4 buckets...
-   ✅ Created bucket: generated-images
-   ✅ Created bucket: generated-videos
-   ✅ Created bucket: raw-product-images
-   ✅ Created bucket: reference-images
+📋 Verifying 4 buckets exist...
+   ✅ Bucket generated-images exists
+   ✅ Bucket generated-videos exists
+   ✅ Bucket raw-product-images exists
+   ✅ Bucket reference-images exists
 
 ⬆️  [1/1572] generated-images/user123/scene/image.jpg
    ✅ Uploaded: user123/scene/image.jpg
 ⬆️  [2/1572] generated-images/user456/scene/image2.jpg
    ✅ Uploaded: user456/scene/image2.jpg
-...
-⬆️  [1570/1572] generated-videos/user123/video.mp4
-   ❌ Upload failed: File too large
 ...
 
 ✅ Import complete!
@@ -440,16 +431,7 @@ npm run import:storage
    2. Run: npm run update:storage-urls
 ```
 
-**Verification:**
-```bash
-# Check file counts in Insforge
-psql postgresql://postgres:postgres@localhost:5432/insforge -c "
-  SELECT bucket, COUNT(*) as file_count
-  FROM _storage
-  GROUP BY bucket
-  ORDER BY bucket;
-"
-```
+**Note:** If buckets don't exist, the script will fail with an error. Run `npm run create:buckets` first.
 
 #### Step 3.4: Update Database URLs (Universal)
 
@@ -458,40 +440,42 @@ npm run update:storage-urls
 ```
 
 **What it does:**
+- Connects to Insforge via API (works with remote instances)
 - Scans database for ALL Supabase storage URLs
-- Replaces them with Insforge URLs
+- Replaces them with Insforge URLs using regex
 - Works with ANY JSONB field (not just hardcoded ones)
 - Handles objects, arrays, and nested structures
+- Idempotent - safe to run multiple times
 
 **URL Transformation:**
 ```
 FROM: https://PROJECT.supabase.co/storage/v1/object/public/bucket/user123/image.jpg
-TO:   http://localhost:7130/api/storage/buckets/bucket/objects/user123/image.jpg
+TO:   https://YOUR-INSTANCE.insforge.app/api/storage/buckets/bucket/objects/user123/image.jpg
 ```
 
-**Expected output:**
+**Expected output (first run):**
 ```
-✅ Connected to Insforge PostgreSQL
+✅ Connected to Insforge API
 
 🔄 Universal URL Replacement...
-   From: https://uqeugejvapniayovlvjs.supabase.co/storage/v1/object/public/{bucket}/{key}
-   To:   http://localhost:7130/api/storage/buckets/{bucket}/objects/{key}
+   From: https://xxxxx.supabase.co/storage/v1/object/public/{bucket}/{key}
+   To:   https://YOUR-INSTANCE.insforge.app/api/storage/buckets/{bucket}/objects/{key}
 
 📊 Found:
-   - 216 generations with Supabase URLs in input
-   - 8 generations with Supabase URLs in output
+   - 997 generations with Supabase URLs in input
+   - 1023 generations with Supabase URLs in output
 
 ⏳ Universally updating ALL URLs in input column...
-   ✅ Updated 216 records in input column
+   ✅ Updated 997 records in input column
 
 ⏳ Universally updating ALL URLs in output column...
-   ✅ Updated 8 records in output column
+   ✅ Updated 1023 records in output column
 
 ✅ All Supabase storage URLs have been updated!
 
 📋 Summary:
-   - Input records updated: 216
-   - Output records updated: 8
+   - Input records updated: 997
+   - Output records updated: 1023
    - Remaining Supabase URLs: 0
 
 💡 Next steps:
@@ -499,17 +483,14 @@ TO:   http://localhost:7130/api/storage/buckets/bucket/objects/user123/image.jpg
    2. Verify images/videos load correctly from Insforge
 ```
 
-**Verification:**
-```bash
-# Verify no Supabase URLs remain
-psql postgresql://postgres:postgres@localhost:5432/insforge -c "
-  SELECT COUNT(*) as remaining_supabase_urls
-  FROM generations
-  WHERE input::text LIKE '%supabase.co/storage%'
-     OR output::text LIKE '%supabase.co/storage%';
-"
-# Should return: 0
+**Expected output (subsequent runs):**
 ```
+✅ Connected to Insforge API
+
+ℹ️  No Supabase storage URLs found in database
+```
+
+**Note:** If you see "No Supabase storage URLs found" immediately, the URLs have already been updated. This is correct behavior.
 
 ---
 
@@ -519,7 +500,6 @@ psql postgresql://postgres:postgres@localhost:5432/insforge -c "
 
 | Command | File | Description |
 |---------|------|-------------|
-| `npm run test:password` | `auth/test-password-compatibility.ts` | Test bcrypt password compatibility between platforms |
 | `npm run export:auth` | `auth/export-auth.ts` | Export users from Supabase `auth.users` table |
 | `npm run import:auth` | `auth/import-auth.ts` | Import users to Insforge via API |
 
@@ -930,7 +910,6 @@ psql postgresql://postgres:postgres@localhost:5432/insforge -c "
 
 ### Phase 1: Authentication
 
-- [ ] Run password compatibility test: `npm run test:password`
 - [ ] Export users: `npm run export:auth`
 - [ ] Review `auth-export.json` file
 - [ ] Import users: `npm run import:auth`

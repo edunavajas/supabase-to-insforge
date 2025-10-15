@@ -100,8 +100,15 @@ async function importDatabase() {
 
   } catch (error: any) {
     console.error('❌ Import failed:', error.message);
-    throw error;
+    process.exit(1);
   }
 }
 
-importDatabase();
+importDatabase()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((error) => {
+    console.error('❌ Unexpected error:', error.message);
+    process.exit(1);
+  });

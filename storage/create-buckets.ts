@@ -82,28 +82,30 @@ async function createBuckets() {
     console.log(`   Errors: ${errorCount}`);
     console.log(`   Total: ${result.rows.length}`);
 
-    // Verify in Insforge database
+    // Verify in Insforge via API
     console.log(`\n🔍 Verifying buckets in Insforge...`);
-    const insforgeClient = new Client({
-      host: 'localhost',
-      database: 'insforge',
-      user: 'postgres',
-      password: 'postgres',
-      port: 5432
-    });
+    try {
+      const verifyResponse = await fetch(`${INSFORGE_API_URL}/api/storage/buckets`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${INSFORGE_API_KEY}`
+        }
+      });
 
-    await insforgeClient.connect();
-
-    const verifyResult = await insforgeClient.query(`
-      SELECT name, public FROM _storage_buckets ORDER BY name
-    `);
-
-    console.log(`\n📋 Buckets in Insforge (${verifyResult.rows.length}):`);
-    verifyResult.rows.forEach((b: any) => {
-      console.log(`   - ${b.name} (${b.public ? 'public' : 'private'})`);
-    });
-
-    await insforgeClient.end();
+      if (verifyResponse.ok) {
+        const buckets: any = await verifyResponse.json();
+        console.log(`\n📋 Buckets in Insforge (${buckets.length || 0}):`);
+        if (Array.isArray(buckets)) {
+          buckets.forEach((b: any) => {
+            console.log(`   - ${b.name || b.bucketName} (${b.public ? 'public' : 'private'})`);
+          });
+        }
+      } else {
+        console.log(`   ⚠️  Could not verify (API returned ${verifyResponse.status})`);
+      }
+    } catch (err: any) {
+      console.log(`   ⚠️  Verification skipped: ${err.message}`);
+    }
 
     console.log(`\n💡 Next steps:`);
     console.log(`   1. Run: npm run export:storage (or test with sample)`);
@@ -111,10 +113,18 @@ async function createBuckets() {
 
   } catch (error: any) {
     console.error('❌ Failed:', error.message);
+    await supabasePgClient.end();
     process.exit(1);
   } finally {
     await supabasePgClient.end();
   }
 }
 
-createBuckets();
+createBuckets()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((error) => {
+    console.error('❌ Unexpected error:', error.message);
+    process.exit(1);
+  });

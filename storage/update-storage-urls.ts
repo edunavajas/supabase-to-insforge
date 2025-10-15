@@ -1,23 +1,43 @@
-import { Client } from 'pg';
 import * as dotenv from 'dotenv';
+import fetch from 'node-fetch';
 
 dotenv.config();
 
 const INSFORGE_API_URL = process.env.INSFORGE_API_URL;
+const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY;
 
 if (!INSFORGE_API_URL) {
   console.error('❌ Error: INSFORGE_API_URL is required in .env file');
   process.exit(1);
 }
 
-// Get Insforge PostgreSQL connection from docker
-const pgClient = new Client({
-  host: 'localhost',
-  database: 'insforge',
-  user: 'postgres',
-  password: 'postgres',
-  port: 5432
-});
+if (!INSFORGE_API_KEY) {
+  console.error('❌ Error: INSFORGE_API_KEY is required in .env file');
+  process.exit(1);
+}
+
+/**
+ * Execute raw SQL query via Insforge HTTP API
+ */
+async function executeSQL(query: string, params: any[] = []): Promise<any> {
+  const response = await fetch(`${INSFORGE_API_URL}/api/database/advance/rawsql/unrestricted`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${INSFORGE_API_KEY}`
+    },
+    body: JSON.stringify({ query, params })
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(`SQL execution failed: ${error.message || response.statusText}`);
+  }
+
+  const result = await response.json();
+  // Return the full result object with both rows and metadata
+  return result;
+}
 
 /**
  * Universal URL replacement function
@@ -31,24 +51,24 @@ const pgClient = new Client({
  */
 async function updateStorageUrls() {
   try {
-    await pgClient.connect();
-    console.log('✅ Connected to Insforge PostgreSQL\n');
+    console.log('✅ Connected to Insforge API\n');
 
     // Get Supabase URL pattern from existing data
-    const sampleResult = await pgClient.query(`
+    const sampleResult = await executeSQL(`
       SELECT input::text as sample
       FROM public.generations
       WHERE input::text LIKE '%supabase.co/storage%'
       LIMIT 1
     `);
 
-    if (sampleResult.rows.length === 0) {
+    const rows = sampleResult.rows || sampleResult || [];
+    if (rows.length === 0) {
       console.log('ℹ️  No Supabase storage URLs found in database');
       return;
     }
 
     // Extract Supabase project ID from sample URL
-    const sampleUrl = sampleResult.rows[0].sample;
+    const sampleUrl = rows[0].sample;
     const supabaseUrlMatch = sampleUrl.match(/https:\/\/([^.]+)\.supabase\.co/);
     if (!supabaseUrlMatch) {
       console.error('❌ Could not extract Supabase project ID from URLs');
@@ -64,14 +84,15 @@ async function updateStorageUrls() {
     console.log(`   To:   ${insforgeStorageUrl}{bucket}/objects/{key}\n`);
 
     // Count URLs to update
-    const countResult = await pgClient.query(`
+    const countResult = await executeSQL(`
       SELECT
         COUNT(*) FILTER (WHERE input::text LIKE $1) as input_urls,
         COUNT(*) FILTER (WHERE output::text LIKE $1) as output_urls
       FROM public.generations
     `, [`%${supabaseStorageUrl}%`]);
 
-    const { input_urls, output_urls } = countResult.rows[0];
+    const countRows = countResult.rows || countResult || [];
+    const { input_urls, output_urls } = countRows[0] || { input_urls: 0, output_urls: 0 };
     console.log(`📊 Found:`);
     console.log(`   - ${input_urls} generations with Supabase URLs in input`);
     console.log(`   - ${output_urls} generations with Supabase URLs in output\n`);
@@ -80,7 +101,7 @@ async function updateStorageUrls() {
     // This replaces ALL occurrences of Supabase URLs in ANY field within the JSONB
     // Pattern matches URLs in objects (followed by ") AND arrays (followed by ", or ])
     console.log('⏳ Universally updating ALL URLs in input column...');
-    const inputResult = await pgClient.query(`
+    const inputResult = await executeSQL(`
       UPDATE public.generations
       SET input = regexp_replace(
         input::text,
@@ -91,10 +112,11 @@ async function updateStorageUrls() {
       WHERE input::text LIKE $1
     `, [`%${supabaseStorageUrl}%`]);
 
-    console.log(`   ✅ Updated ${inputResult.rowCount} records in input column\n`);
+    const inputRowCount = inputResult.rowCount || inputResult.affectedRows || 0;
+    console.log(`   ✅ Updated ${inputRowCount} records in input column\n`);
 
     console.log('⏳ Universally updating ALL URLs in output column...');
-    const outputResult = await pgClient.query(`
+    const outputResult = await executeSQL(`
       UPDATE public.generations
       SET output = regexp_replace(
         output::text,
@@ -105,22 +127,24 @@ async function updateStorageUrls() {
       WHERE output::text LIKE $1
     `, [`%${supabaseStorageUrl}%`]);
 
-    console.log(`   ✅ Updated ${outputResult.rowCount} records in output column\n`);
+    const outputRowCount = outputResult.rowCount || outputResult.affectedRows || 0;
+    console.log(`   ✅ Updated ${outputRowCount} records in output column\n`);
 
     // Verify no Supabase URLs remain
-    const remainingResult = await pgClient.query(`
+    const remainingResult = await executeSQL(`
       SELECT COUNT(*) as remaining
       FROM public.generations
       WHERE input::text LIKE $1 OR output::text LIKE $1
     `, [`%${supabaseStorageUrl}%`]);
 
-    const remaining = parseInt(remainingResult.rows[0].remaining);
+    const remainingRows = remainingResult.rows || remainingResult || [];
+    const remaining = parseInt(remainingRows[0]?.remaining || '0');
 
     if (remaining === 0) {
       console.log('✅ All Supabase storage URLs have been updated!');
       console.log('\n📋 Summary:');
-      console.log(`   - Input records updated: ${inputResult.rowCount}`);
-      console.log(`   - Output records updated: ${outputResult.rowCount}`);
+      console.log(`   - Input records updated: ${inputRowCount}`);
+      console.log(`   - Output records updated: ${outputRowCount}`);
       console.log(`   - Remaining Supabase URLs: ${remaining}`);
       console.log('\n💡 Next steps:');
       console.log('   1. Test your application');
@@ -133,9 +157,14 @@ async function updateStorageUrls() {
   } catch (error: any) {
     console.error('❌ Update failed:', error.message);
     process.exit(1);
-  } finally {
-    await pgClient.end();
   }
 }
 
-updateStorageUrls();
+updateStorageUrls()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((error) => {
+    console.error('❌ Unexpected error:', error.message);
+    process.exit(1);
+  });

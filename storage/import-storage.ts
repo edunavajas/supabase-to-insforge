@@ -35,33 +35,35 @@ async function importStorage() {
 
     console.log(`📦 Found ${manifest.length} files to import\n`);
 
-    // Create buckets first
+    // Verify buckets exist
     const buckets = [...new Set(manifest.map((f: any) => f.bucket))];
-    console.log(`📋 Creating ${buckets.length} buckets...`);
+    console.log(`📋 Verifying ${buckets.length} buckets exist...`);
 
     for (const bucket of buckets) {
       try {
         const response = await fetch(`${INSFORGE_API_URL}/api/storage/buckets`, {
-          method: 'POST',
+          method: 'GET',
           headers: {
-            'Authorization': `Bearer ${INSFORGE_API_KEY}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ name: bucket, public: true })
+            'Authorization': `Bearer ${INSFORGE_API_KEY}`
+          }
         });
 
         if (response.ok) {
-          console.log(`   ✅ Created bucket: ${bucket}`);
-        } else {
-          const error: any = await response.json();
-          if (error.message?.includes('already exists')) {
-            console.log(`   ℹ️  Bucket ${bucket} already exists`);
+          const existingBuckets: any = await response.json();
+          const bucketExists = Array.isArray(existingBuckets) &&
+            existingBuckets.some((b: any) => (b.name || b.bucketName) === bucket);
+
+          if (bucketExists) {
+            console.log(`   ✅ Bucket ${bucket} exists`);
           } else {
-            console.error(`   ❌ Error creating bucket ${bucket}:`, error.message);
+            console.error(`   ❌ Bucket ${bucket} not found - please run: npm run create:buckets`);
+            process.exit(1);
           }
+        } else {
+          console.error(`   ❌ Could not verify buckets (API returned ${response.status})`);
         }
       } catch (err: any) {
-        console.error(`   ❌ Error creating bucket ${bucket}:`, err.message);
+        console.error(`   ❌ Error verifying bucket ${bucket}:`, err.message);
       }
     }
 
@@ -139,4 +141,11 @@ async function importStorage() {
   }
 }
 
-importStorage();
+importStorage()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((error) => {
+    console.error('❌ Unexpected error:', error.message);
+    process.exit(1);
+  });
