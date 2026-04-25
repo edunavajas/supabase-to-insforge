@@ -12,7 +12,7 @@ const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY;
 
 if (!INSFORGE_API_URL) {
   console.error('❌ Error: INSFORGE_API_URL is required in .env file');
-  console.error('   Format: http://localhost:3000 or https://your-insforge-url.com');
+  console.error('   Format: http://localhost:7130 or https://your-insforge-url.com');
   process.exit(1);
 }
 
@@ -61,84 +61,63 @@ async function importAuth() {
     await executeSQL('BEGIN');
 
     try {
-      // Import into _accounts
-      console.log('⬆️  Importing users to _accounts...');
-      let accountsImported = 0;
+      // Step 1: Import users into auth.users (with profile as JSONB)
+      console.log('⬆️  Importing users to auth.users...');
+      let usersImported = 0;
 
       for (const account of exportData.accounts) {
+        // Build profile JSONB from the matching userProfile entry
+        const profile = exportData.userProfiles.find(p => p.id === account.id);
+        const profileJson = JSON.stringify({
+          display_name: account.name || profile?.nickname || null,
+          avatar_url: profile?.avatar_url || null,
+          bio: profile?.bio || null,
+          birthday: profile?.birthday || null
+        });
+
         try {
           await executeSQL(`
-            INSERT INTO _accounts (id, email, password, name, email_verified, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO auth.users (id, email, password, email_verified, profile, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
             ON CONFLICT (id) DO UPDATE SET
               email = EXCLUDED.email,
               password = EXCLUDED.password,
-              name = EXCLUDED.name,
               email_verified = EXCLUDED.email_verified,
+              profile = EXCLUDED.profile,
               updated_at = EXCLUDED.updated_at
           `, [
             account.id,
             account.email,
-            account.password,  // ← Bcrypt hash copied directly!
-            account.name,
+            account.password,  // bcrypt hash — compatible between Supabase and Insforge
             account.email_verified,
+            profileJson,
             account.created_at,
             account.updated_at
           ]);
-          accountsImported++;
+          usersImported++;
         } catch (err: any) {
-          console.error(`   ❌ Failed to import account ${account.email}:`, err.message);
+          console.error(`   ❌ Failed to import user ${account.email}:`, err.message);
         }
       }
 
-      console.log(`   ✅ Imported ${accountsImported}/${exportData.accounts.length} accounts`);
+      console.log(`   ✅ Imported ${usersImported}/${exportData.accounts.length} users`);
 
-      // Import into users (profiles)
-      console.log('⬆️  Importing user profiles to users...');
-      let profilesImported = 0;
-
-      for (const profile of exportData.userProfiles) {
-        try {
-          await executeSQL(`
-            INSERT INTO users (id, nickname, avatar_url, bio, birthday, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            ON CONFLICT (id) DO UPDATE SET
-              nickname = EXCLUDED.nickname,
-              avatar_url = EXCLUDED.avatar_url,
-              bio = EXCLUDED.bio,
-              birthday = EXCLUDED.birthday,
-              updated_at = EXCLUDED.updated_at
-          `, [
-            profile.id,
-            profile.nickname,
-            profile.avatar_url,
-            profile.bio,
-            profile.birthday,
-            profile.created_at,
-            profile.updated_at
-          ]);
-          profilesImported++;
-        } catch (err: any) {
-          console.error(`   ❌ Failed to import profile for user ${profile.id}:`, err.message);
-        }
-      }
-
-      console.log(`   ✅ Imported ${profilesImported}/${exportData.userProfiles.length} profiles`);
-
-      // Import OAuth connections
-      console.log('⬆️  Importing OAuth connections to _account_providers...');
-      let oauthImported = 0;
+      // Step 2: Import OAuth/identity provider connections into auth.user_providers
+      console.log('⬆️  Importing provider connections to auth.user_providers...');
+      let providersImported = 0;
 
       for (const oauth of exportData.oauthConnections) {
         try {
           await executeSQL(`
-            INSERT INTO _account_providers (
+            INSERT INTO auth.user_providers (
               user_id, provider, provider_account_id, access_token, refresh_token,
               created_at, updated_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT (provider, provider_account_id) DO UPDATE SET
               user_id = EXCLUDED.user_id,
+              access_token = EXCLUDED.access_token,
+              refresh_token = EXCLUDED.refresh_token,
               updated_at = EXCLUDED.updated_at
           `, [
             oauth.user_id,
@@ -149,22 +128,22 @@ async function importAuth() {
             oauth.created_at,
             oauth.updated_at
           ]);
-          oauthImported++;
+          providersImported++;
         } catch (err: any) {
-          console.error(`   ❌ Failed to import OAuth for ${oauth.provider}/${oauth.provider_account_id}:`, err.message);
+          console.error(`   ❌ Failed to import provider ${oauth.provider}/${oauth.provider_account_id}:`, err.message);
         }
       }
 
-      console.log(`   ✅ Imported ${oauthImported}/${exportData.oauthConnections.length} OAuth connections`);
+      console.log(`   ✅ Imported ${providersImported}/${exportData.oauthConnections.length} provider connections`);
 
       // Commit transaction
       await executeSQL('COMMIT');
 
-      console.log('\n✅ Import complete!');
+      console.log('\n✅ Auth import complete!');
       console.log('\n📊 Summary:');
-      console.log(`   Accounts: ${accountsImported}/${exportData.accounts.length}`);
-      console.log(`   Profiles: ${profilesImported}/${exportData.userProfiles.length}`);
-      console.log(`   OAuth: ${oauthImported}/${exportData.oauthConnections.length}`);
+      console.log(`   Users (auth.users): ${usersImported}/${exportData.accounts.length}`);
+      console.log(`   Providers (auth.user_providers): ${providersImported}/${exportData.oauthConnections.length}`);
+      console.log('   Profiles: merged into auth.users.profile (JSONB)');
 
     } catch (err) {
       await executeSQL('ROLLBACK');

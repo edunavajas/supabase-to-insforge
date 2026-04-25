@@ -72,35 +72,32 @@ async function transformSQL() {
       console.log(`   ✓ Removed ${pgCatalogMatches.length}x: pg_catalog references`);
     }
 
-    // 2. Transform auth.uid() references
+    // 2. auth.uid() — Insforge also uses auth.uid(), so NO transformation needed.
+    // Just log if found for visibility.
     const authUidQuoted = /"auth"\."uid"\(\)/g;
     const authUidMatches = sql.match(authUidQuoted);
     if (authUidMatches) {
-      sql = sql.replace(authUidQuoted, 'uid()');
-      console.log(`   ✓ Replaced ${authUidMatches.length}x: "auth"."uid"() → uid()`);
+      console.log(`   ℹ️  Kept ${authUidMatches.length}x: "auth"."uid"() (Insforge uses auth.uid() natively)`);
     }
 
     const authUidUnquoted = /auth\.uid\(\)/g;
     const authUidUnquotedMatches = sql.match(authUidUnquoted);
     if (authUidUnquotedMatches) {
-      sql = sql.replace(authUidUnquoted, 'uid()');
-      console.log(`   ✓ Replaced ${authUidUnquotedMatches.length}x: auth.uid() → uid()`);
+      console.log(`   ℹ️  Kept ${authUidUnquotedMatches.length}x: auth.uid() (Insforge uses auth.uid() natively)`);
     }
 
-    // 3. Transform foreign key references: auth.users → _accounts
-    // Handle both quoted and unquoted versions
+    // 3. Foreign key references: auth.users — Insforge also uses auth.users as its auth table.
+    // NO transformation needed. Just log for visibility.
     const authUsersFkQuoted = /REFERENCES "auth"\."users"/g;
     const authUsersFkQuotedMatches = sql.match(authUsersFkQuoted);
     if (authUsersFkQuotedMatches) {
-      sql = sql.replace(authUsersFkQuoted, 'REFERENCES "_accounts"');
-      console.log(`   ✓ Replaced ${authUsersFkQuotedMatches.length}x: REFERENCES "auth"."users" → "_accounts"`);
+      console.log(`   ℹ️  Kept ${authUsersFkQuotedMatches.length}x: REFERENCES "auth"."users" (Insforge uses auth.users natively)`);
     }
 
     const authUsersFkUnquoted = /REFERENCES auth\.users/g;
     const authUsersFkUnquotedMatches = sql.match(authUsersFkUnquoted);
     if (authUsersFkUnquotedMatches) {
-      sql = sql.replace(authUsersFkUnquoted, 'REFERENCES _accounts');
-      console.log(`   ✓ Replaced ${authUsersFkUnquotedMatches.length}x: REFERENCES auth.users → _accounts`);
+      console.log(`   ℹ️  Kept ${authUsersFkUnquotedMatches.length}x: REFERENCES auth.users (Insforge uses auth.users natively)`);
     }
 
     // 5. Remove Supabase-specific extensions
