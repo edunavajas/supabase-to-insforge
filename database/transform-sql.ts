@@ -72,8 +72,7 @@ async function transformSQL() {
       console.log(`   ✓ Removed ${pgCatalogMatches.length}x: pg_catalog references`);
     }
 
-    // 2. auth.uid() — Insforge also uses auth.uid(), so NO transformation needed.
-    // Just log if found for visibility.
+    // 2. auth.uid() — no transformation needed, Insforge uses it natively
     const authUidQuoted = /"auth"\."uid"\(\)/g;
     const authUidMatches = sql.match(authUidQuoted);
     if (authUidMatches) {
@@ -86,8 +85,7 @@ async function transformSQL() {
       console.log(`   ℹ️  Kept ${authUidUnquotedMatches.length}x: auth.uid() (Insforge uses auth.uid() natively)`);
     }
 
-    // 3. Foreign key references: auth.users — Insforge also uses auth.users as its auth table.
-    // NO transformation needed. Just log for visibility.
+    // 3. Foreign key references: auth.users — no transformation needed
     const authUsersFkQuoted = /REFERENCES "auth"\."users"/g;
     const authUsersFkQuotedMatches = sql.match(authUsersFkQuoted);
     if (authUsersFkQuotedMatches) {

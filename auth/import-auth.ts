@@ -12,7 +12,7 @@ const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY;
 
 if (!INSFORGE_API_URL) {
   console.error('❌ Error: INSFORGE_API_URL is required in .env file');
-  console.error('   Format: http://localhost:7130 or https://your-insforge-url.com');
+  console.error('   Format: http://localhost:3000 or https://your-insforge-url.com');
   process.exit(1);
 }
 
@@ -61,7 +61,7 @@ async function importAuth() {
     await executeSQL('BEGIN');
 
     try {
-      // Step 1: Import users into auth.users (with profile as JSONB)
+      // Import users into auth.users (with profile as JSONB)
       console.log('⬆️  Importing users to auth.users...');
       let usersImported = 0;
 
@@ -102,7 +102,7 @@ async function importAuth() {
 
       console.log(`   ✅ Imported ${usersImported}/${exportData.accounts.length} users`);
 
-      // Step 2: Import OAuth/identity provider connections into auth.user_providers
+      // Import OAuth/identity provider connections into auth.user_providers
       console.log('⬆️  Importing provider connections to auth.user_providers...');
       let providersImported = 0;
 
